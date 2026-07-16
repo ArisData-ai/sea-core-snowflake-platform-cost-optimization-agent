@@ -1,0 +1,10 @@
+name: platform_cost_optimisation_agent_env
+channels:
+  - snowflake 
+dependencies:
+  - snowflake-native-apps-permission=0.1.12
+  - snowflake-telemetry-python=0.2.0
+  - streamlit=1.51.0
+  - streamlit-option-menu=0.3.12
+  - snowflake-snowpark-python
+  - pandas
