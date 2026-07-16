@@ -1,0 +1,599 @@
+# Platform Cost Optimization Agent — Native App Streamlit Dashboard
+# Closed-Loop Monitoring with Human-in-the-Loop
+# Co-authored with CoCo
+import streamlit as st
+import pandas as pd
+from datetime import datetime, timedelta
+import json
+from snowflake.snowpark.context import get_active_session
+
+session = get_active_session()
+
+# --- SESSION STATE ---
+if "decisions" not in st.session_state:
+    st.session_state.decisions = {}
+if "execution_log" not in st.session_state:
+    st.session_state.execution_log = []
+if "chat_history" not in st.session_state:
+    st.session_state.chat_history = []
+
+# --- BRAND COLORS ---
+NAVY = "#192B59"
+BLUE = "#00B0F0"
+GREEN = "#7AC943"
+ORANGE = "#FF9316"
+TEAL = "#0EA5A0"
+RED = "#E53E3E"
+LIGHT_BG = "#F7F9FC"
+CARD_BG = "#FFFFFF"
+TEXT_PRIMARY = "#1E293B"
+TEXT_SECONDARY = "#64748B"
+
+# --- LOGO (inline — no filesystem in Native App) ---
+logo_html = '<div style="font-weight:700;color:white;font-size:14px;">ArisData</div>'
+
+# --- PROFESSIONAL STYLING ---
+st.markdown(f"""
+<style>
+    html, body, [class*="css"] {{ font-size: 13px; }}
+    .block-container {{ padding-top: 1rem; padding-bottom: 1rem; }}
+    .header-bar {{
+        background: linear-gradient(135deg, {BLUE} 0%, #1e3a6e 60%, {BLUE} 100%);
+        padding: 14px 28px; border-radius: 10px; margin-bottom: 12px;
+        display: flex; justify-content: space-between; align-items: center;
+        box-shadow: 0 4px 12px rgba(25,43,89,0.2);
+    }}
+    .header-left {{ display: flex; align-items: center; gap: 14px; }}
+    .header-title {{ color: white; font-size: 20px; font-weight: 700; margin: 0; letter-spacing: 0.5px; }}
+    .header-subtitle {{ color: rgba(255,255,255,0.6); font-size: 10px; margin: 4px 0 0 0; letter-spacing: 1px; text-transform: uppercase; font-weight: 400; }}
+    .stTabs [data-baseweb="tab-list"] {{ gap: 0px; border-bottom: 1px solid #E2E8F0; }}
+    .stTabs [data-baseweb="tab"] {{ padding: 8px 20px; font-size: 12px; font-weight: 500; color: {TEXT_SECONDARY}; }}
+    .stTabs [aria-selected="true"] {{ border-bottom: 2px solid {BLUE}; color: {BLUE}; font-weight: 600; }}
+    div[data-testid="stMetric"] {{
+        background: {CARD_BG}; border: 1px solid #E2E8F0; border-top: 3px solid {TEAL};
+        border-radius: 8px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }}
+    div[data-testid="stMetric"] label {{ color: {TEXT_SECONDARY}; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; }}
+    div[data-testid="stMetric"] [data-testid="stMetricValue"] {{ color: {NAVY}; font-size: 22px; font-weight: 700; }}
+    .stButton > button[kind="primary"] {{ background-color: {BLUE}; border-color: {BLUE}; font-size: 11px; padding: 4px 12px; border-radius: 6px; }}
+    .stButton > button[kind="primary"]:hover {{ background-color: {NAVY}; border-color: {NAVY}; }}
+    .stButton > button {{ font-size: 11px; padding: 4px 12px; border-radius: 6px; }}
+    h1, h2, h3 {{ color: {NAVY} !important; font-weight: 600 !important; }}
+    h2 {{ font-size: 18px !important; }}
+    h3 {{ font-size: 14px !important; }}
+    hr {{ border-color: #E2E8F0 !important; margin: 12px 0 !important; }}
+    .badge {{ display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.3px; }}
+    .badge-monitored {{ background: #E6FFFA; color: {TEAL}; border: 1px solid {TEAL}; }}
+    .badge-no_monitor {{ background: #FFF5F5; color: {RED}; border: 1px solid {RED}; }}
+    .badge-governed {{ background: #E6FFFA; color: {TEAL}; border: 1px solid {TEAL}; }}
+    .badge-fit {{ background: #F0FFF4; color: #38A169; border: 1px solid #38A169; }}
+    .badge-mismatched {{ background: #FFFAF0; color: {ORANGE}; border: 1px solid {ORANGE}; }}
+    .badge-matched {{ background: #F0FFF4; color: #38A169; border: 1px solid #38A169; }}
+    .badge-idle {{ background: #FFFAF0; color: {ORANGE}; border: 1px solid {ORANGE}; }}
+    .badge-oversized {{ background: #FFFAF0; color: {ORANGE}; border: 1px solid {ORANGE}; }}
+    .badge-undersized {{ background: #EBF8FF; color: #2B6CB0; border: 1px solid #2B6CB0; }}
+    .badge-right_sized {{ background: #F0FFF4; color: #38A169; border: 1px solid #38A169; }}
+    .badge-right-sized {{ background: #F0FFF4; color: #38A169; border: 1px solid #38A169; }}
+    .badge-ok {{ background: #F0FFF4; color: #38A169; border: 1px solid #38A169; }}
+    .badge-warning {{ background: #FFFAF0; color: {ORANGE}; border: 1px solid {ORANGE}; }}
+    .badge-exceeded {{ background: #FFF5F5; color: {RED}; border: 1px solid {RED}; }}
+    .section-card {{ background: {CARD_BG}; border: 1px solid #E2E8F0; border-radius: 10px; padding: 16px 20px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }}
+    .section-header {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }}
+    .section-title {{ color: {NAVY}; font-size: 14px; font-weight: 600; margin: 0; }}
+    .section-subtitle {{ color: {TEXT_SECONDARY}; font-size: 11px; margin: 0; }}
+</style>
+
+<div class="header-bar">
+    <div class="header-left">
+        <div>
+            <p class="header-title">COST OPTIMIZATION AGENT</p>
+            <p class="header-subtitle">Closed-Loop Monitoring &bull; Human-in-the-Loop</p>
+        </div>
+    </div>
+    <div>{logo_html}</div>
+</div>
+""", unsafe_allow_html=True)
+
+# --- LIVE DATA FUNCTIONS ---
+
+def get_warehouse_metrics():
+    return session.sql("""
+        SELECT WAREHOUSE_NAME, USAGE_DATE, CREDITS_USED, CREDITS_COMPUTE,
+               ACTIVE_HOURS, IDLE_HOURS, UTILIZATION_PCT
+        FROM analytics.warehouse_daily_metrics
+        ORDER BY USAGE_DATE DESC LIMIT 500
+    """).to_pandas()
+
+def get_rightsizing_candidates():
+    return session.sql("""
+        SELECT WAREHOUSE_NAME, SIZING_RECOMMENDATION, ACTION_DESCRIPTION,
+               AVG_DAILY_CREDITS, AVG_UTILIZATION, PEAK_DAILY_CREDITS, DAYS_OBSERVED
+        FROM analytics.warehouse_rightsizing_candidates
+        ORDER BY AVG_DAILY_CREDITS DESC
+    """).to_pandas()
+
+def get_config_audit():
+    return session.sql("""
+        SELECT WAREHOUSE_NAME, WAREHOUSE_SIZE, GOVERNANCE_STATUS, SUSPEND_STATUS,
+               AUTO_SUSPEND, RESOURCE_MONITOR, AVG_CONCURRENCY, PEAK_CONCURRENCY,
+               CONCURRENCY_RECOMMENDED_SIZE, SIZE_CONCURRENCY_FIT
+        FROM analytics.warehouse_config_audit
+        ORDER BY WAREHOUSE_NAME
+    """).to_pandas()
+
+def get_user_credit_limits():
+    return session.sql("""
+        SELECT USERNAME, MONTHLY_CREDIT_LIMIT, ALERT_THRESHOLD_PCT,
+               ENFORCEMENT_ACTION, NOTES
+        FROM config.user_credit_limits
+        ORDER BY USERNAME
+    """).to_pandas()
+
+def get_user_credit_usage():
+    return session.sql("""
+        SELECT USERNAME, MONTHLY_CREDIT_LIMIT, CREDITS_USED_MTD, PCT_OF_LIMIT,
+               STATUS, QUERIES_MTD, LAST_ACTIVE, ENFORCEMENT_ACTION
+        FROM analytics.user_credit_usage
+        ORDER BY PCT_OF_LIMIT DESC
+    """).to_pandas()
+
+def call_cost_agent(question):
+    try:
+        result = session.sql(f"""
+            CALL tools.generate_spend_narrative()
+        """).collect()
+        return [{"type": "text", "content": result[0][0]}]
+    except Exception as e:
+        return [{"type": "text", "content": f"Error: {str(e)}"}]
+
+def render_agent_response(parts):
+    if isinstance(parts, str):
+        st.markdown(parts)
+        return
+    for part in parts:
+        if part["type"] == "text":
+            st.markdown(part["content"])
+        elif part["type"] == "table":
+            st.dataframe(pd.DataFrame(part["rows"], columns=part["columns"]), use_container_width=True, hide_index=True)
+
+def render_badge(value):
+    v = str(value).upper().strip().replace(" ", "_")
+    badge_map = {
+        "MONITORED": "badge-monitored", "NO_MONITOR": "badge-no_monitor",
+        "GOVERNED": "badge-governed",
+        "FIT": "badge-fit", "MISMATCHED": "badge-mismatched", "MATCHED": "badge-matched",
+        "IDLE": "badge-idle", "OVERSIZED": "badge-oversized", "UNDERSIZED": "badge-undersized",
+        "RIGHT_SIZED": "badge-right_sized", "RIGHT-SIZED": "badge-right-sized",
+        "OK": "badge-ok", "WARNING": "badge-warning", "EXCEEDED": "badge-exceeded",
+    }
+    cls = badge_map.get(v, "")
+    return f'<span class="badge {cls}">{v}</span>' if cls else v
+
+def render_table_html(df, badge_cols=None):
+    if badge_cols is None:
+        badge_cols = []
+    html = '<table style="width:100%;border-collapse:collapse;font-size:12px;">'
+    html += '<thead><tr style="border-bottom:2px solid #E2E8F0;">'
+    for col in df.columns:
+        html += f'<th style="text-align:left;padding:8px 10px;color:{TEXT_SECONDARY};font-size:11px;text-transform:uppercase;">{col}</th>'
+    html += '</tr></thead><tbody>'
+    for _, row in df.iterrows():
+        html += '<tr style="border-bottom:1px solid #F1F5F9;">'
+        for col in df.columns:
+            val = row[col]
+            cell = render_badge(val) if col in badge_cols else (str(val) if pd.notna(val) else "")
+            html += f'<td style="padding:8px 10px;color:{TEXT_PRIMARY};">{cell}</td>'
+        html += '</tr>'
+    html += '</tbody></table>'
+    return html
+
+# --- LOAD DATA ---
+try:
+    metrics_df = get_warehouse_metrics()
+    rightsizing_df = get_rightsizing_candidates()
+    config_df = get_config_audit()
+    data_loaded = True
+except Exception as e:
+    data_loaded = False
+    data_error = str(e)
+
+# --- TABS ---
+pending_count = 0
+if data_loaded:
+    if not rightsizing_df.empty:
+        pending_count += len(rightsizing_df[rightsizing_df["SIZING_RECOMMENDATION"].isin(["IDLE", "OVERSIZED"])])
+    if not config_df.empty:
+        pending_count += len(config_df[config_df["GOVERNANCE_STATUS"] == "NO_MONITOR"])
+        pending_count += len(config_df[config_df["SIZE_CONCURRENCY_FIT"] == "MISMATCHED"])
+
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "Dashboard",
+    f"Action Queue \u2022 {pending_count}" if pending_count > 0 else "Action Queue",
+    "Credit Limits",
+    "Execution Log",
+    "Agent Chat",
+])
+
+# ============================================================
+# TAB 1: MONITORING DASHBOARD
+# ============================================================
+with tab1:
+    if not data_loaded:
+        st.error(f"Failed to load data: {data_error}")
+    else:
+        total_credits = metrics_df["CREDITS_USED"].sum() if not metrics_df.empty else 0
+        avg_daily = metrics_df.groupby("USAGE_DATE")["CREDITS_USED"].sum().mean() if not metrics_df.empty else 0
+        peak_day = metrics_df.groupby("USAGE_DATE")["CREDITS_USED"].sum().max() if not metrics_df.empty else 0
+        idle_count = len(rightsizing_df[rightsizing_df["SIZING_RECOMMENDATION"] == "IDLE"]) if not rightsizing_df.empty else 0
+        oversized_count = len(rightsizing_df[rightsizing_df["SIZING_RECOMMENDATION"] == "OVERSIZED"]) if not rightsizing_df.empty else 0
+        ungoverned = len(config_df[config_df["GOVERNANCE_STATUS"] == "NO_MONITOR"]) if not config_df.empty else 0
+        total_wh = len(config_df) if not config_df.empty else 0
+        governed_pct = ((total_wh - ungoverned) / total_wh * 100) if total_wh > 0 else 0
+
+        k1, k2, k3, k4, k5, k6 = st.columns(6)
+        k1.metric("Credits (30d)", f"{total_credits:,.0f}")
+        k2.metric("Avg Daily Burn", f"{avg_daily:,.1f}")
+        k3.metric("Peak Day", f"{peak_day:,.1f}")
+        k4.metric("Idle Warehouses", idle_count)
+        k5.metric("Oversized", oversized_count)
+        k6.metric("Governance", f"{governed_pct:.0f}%")
+
+        st.divider()
+
+        chart_col1, chart_col2 = st.columns(2)
+
+        with chart_col1:
+            st.markdown(f'<div class="section-card"><div class="section-header"><p class="section-title">Daily Credit Burn</p></div>', unsafe_allow_html=True)
+            if not metrics_df.empty:
+                daily = metrics_df.groupby("USAGE_DATE")["CREDITS_USED"].sum().reset_index()
+                daily.columns = ["Date", "Credits"]
+                daily = daily.sort_values("Date")
+                st.line_chart(daily.set_index("Date"), height=220, color=BLUE)
+            st.markdown('</div>', unsafe_allow_html=True)
+
+        with chart_col2:
+            st.markdown(f'<div class="section-card"><div class="section-header"><p class="section-title">Sizing Distribution</p></div>', unsafe_allow_html=True)
+            if not rightsizing_df.empty:
+                sc = rightsizing_df["SIZING_RECOMMENDATION"].value_counts().reset_index()
+                sc.columns = ["Recommendation", "Count"]
+                st.bar_chart(sc.set_index("Recommendation"), height=220, color=BLUE)
+            st.markdown('</div>', unsafe_allow_html=True)
+
+        st.divider()
+
+        tbl_col1, tbl_col2 = st.columns(2)
+
+        with tbl_col1:
+            st.markdown(f'<div class="section-card"><div class="section-header"><p class="section-title">Warehouse Configuration</p></div>', unsafe_allow_html=True)
+            if not config_df.empty:
+                d = config_df[["WAREHOUSE_NAME", "WAREHOUSE_SIZE", "GOVERNANCE_STATUS", "SIZE_CONCURRENCY_FIT"]].copy()
+                d.columns = ["WAREHOUSE", "SIZE", "GOVERNANCE", "FIT"]
+                st.markdown(render_table_html(d, ["GOVERNANCE", "FIT"]), unsafe_allow_html=True)
+            st.markdown('</div>', unsafe_allow_html=True)
+
+        with tbl_col2:
+            st.markdown(f'<div class="section-card"><div class="section-header"><p class="section-title">Rightsizing Candidates</p></div>', unsafe_allow_html=True)
+            if not rightsizing_df.empty:
+                r = rightsizing_df[["WAREHOUSE_NAME", "SIZING_RECOMMENDATION", "AVG_DAILY_CREDITS"]].copy()
+                r["AVG_DAILY_CREDITS"] = r["AVG_DAILY_CREDITS"].apply(lambda x: f"{x:.1f}")
+                r.columns = ["WAREHOUSE", "REC.", "AVG CR/DAY"]
+                st.markdown(render_table_html(r, ["REC."]), unsafe_allow_html=True)
+            st.markdown('</div>', unsafe_allow_html=True)
+
+# ============================================================
+# TAB 2: ACTION QUEUE
+# ============================================================
+with tab2:
+    live_actions = []
+
+    if data_loaded and not rightsizing_df.empty:
+        for _, row in rightsizing_df.iterrows():
+            rec, wh = row["SIZING_RECOMMENDATION"], row["WAREHOUSE_NAME"]
+            if rec == "IDLE":
+                live_actions.append({
+                    "id": f"ACT-IDLE-{wh}", "type": "IDLE_WAREHOUSE", "warehouse": wh,
+                    "severity": "High", "status": "PENDING",
+                    "rationale": f"{wh} is IDLE. Utilization: {row['AVG_UTILIZATION']:.1f}%.",
+                    "sql": f"ALTER WAREHOUSE {wh} SUSPEND;",
+                    "savings": f"{row['AVG_DAILY_CREDITS']*30:.1f} cr/mo", "source": "RIGHTSIZING"
+                })
+            elif rec == "OVERSIZED":
+                live_actions.append({
+                    "id": f"ACT-OVER-{wh}", "type": "OVERSIZED", "warehouse": wh,
+                    "severity": "High", "status": "PENDING",
+                    "rationale": f"{wh} is OVERSIZED. Utilization: {row['AVG_UTILIZATION']:.1f}%.",
+                    "sql": f"ALTER WAREHOUSE {wh} SET WAREHOUSE_SIZE = 'XSMALL';",
+                    "savings": f"{row['AVG_DAILY_CREDITS']*15:.1f} cr/mo", "source": "RIGHTSIZING"
+                })
+
+    if data_loaded and not config_df.empty:
+        for _, row in config_df.iterrows():
+            wh = row["WAREHOUSE_NAME"]
+            if row["GOVERNANCE_STATUS"] == "NO_MONITOR":
+                live_actions.append({
+                    "id": f"ACT-GOV-{wh}", "type": "NO_MONITOR", "warehouse": wh,
+                    "severity": "Medium", "status": "PENDING",
+                    "rationale": f"{wh} has no resource monitor.",
+                    "sql": f"CREATE RESOURCE MONITOR {wh}_MON WITH CREDIT_QUOTA=500 FREQUENCY=MONTHLY START_TIMESTAMP=IMMEDIATELY TRIGGERS ON 75 PERCENT DO NOTIFY ON 100 PERCENT DO SUSPEND_IMMEDIATE;\nALTER WAREHOUSE {wh} SET RESOURCE_MONITOR={wh}_MON;",
+                    "savings": "Cap enforcement", "source": "GOVERNANCE"
+                })
+            if row["SIZE_CONCURRENCY_FIT"] == "MISMATCHED":
+                live_actions.append({
+                    "id": f"ACT-CONC-{wh}", "type": "CONCURRENCY", "warehouse": wh,
+                    "severity": "Medium", "status": "PENDING",
+                    "rationale": f"{wh} ({row['WAREHOUSE_SIZE']}) \u2192 {row['CONCURRENCY_RECOMMENDED_SIZE']}.",
+                    "sql": f"ALTER WAREHOUSE {wh} SET WAREHOUSE_SIZE = '{row['CONCURRENCY_RECOMMENDED_SIZE']}';",
+                    "savings": "Right-size", "source": "CONCURRENCY"
+                })
+
+    for a in live_actions:
+        if a["id"] in st.session_state.decisions:
+            a["status"] = st.session_state.decisions[a["id"]]
+
+    if not live_actions:
+        st.success("No pending actions.")
+    else:
+        fc1, fc2 = st.columns(2)
+        with fc1:
+            f_status = st.selectbox("Status", ["ALL", "PENDING", "APPROVED", "REJECTED"], key="aq_st")
+        with fc2:
+            f_type = st.selectbox("Type", ["ALL"] + sorted(set(a["type"] for a in live_actions)), key="aq_tp")
+
+        filtered = live_actions
+        if f_status != "ALL":
+            filtered = [a for a in filtered if a["status"] == f_status]
+        if f_type != "ALL":
+            filtered = [a for a in filtered if a["type"] == f_type]
+
+        st.divider()
+        for action in filtered:
+            aid = action["id"]
+            status = st.session_state.decisions.get(aid, action["status"])
+            icon = {"PENDING": "\U0001f534", "APPROVED": "\U0001f7e2", "REJECTED": "\u26aa"}.get(status, "\u26aa")
+
+            with st.container():
+                st.markdown(f"**{icon} [{action['type']}] {action['warehouse']} \u2014 {status}**")
+                st.caption(action["rationale"])
+                st.code(action["sql"], language="sql")
+                ci, ca = st.columns([3, 1])
+                with ci:
+                    st.caption(f"Savings: **{action['savings']}** | {action['source']}")
+                with ca:
+                    if status == "PENDING":
+                        c1, c2 = st.columns(2)
+                        with c1:
+                            if st.button("Approve", key=f"ap_{aid}", type="primary"):
+                                st.session_state.decisions[aid] = "APPROVED"
+                                st.session_state.execution_log.append({
+                                    "Timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                    "Action": aid, "Type": action["type"],
+                                    "Warehouse": action["warehouse"],
+                                    "Decision": "APPROVED", "SQL": action["sql"][:80]
+                                })
+                                st.rerun()
+                        with c2:
+                            if st.button("Reject", key=f"rj_{aid}"):
+                                st.session_state.decisions[aid] = "REJECTED"
+                                st.session_state.execution_log.append({
+                                    "Timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                    "Action": aid, "Type": action["type"],
+                                    "Warehouse": action["warehouse"],
+                                    "Decision": "REJECTED", "SQL": "-"
+                                })
+                                st.rerun()
+                st.divider()
+
+# ============================================================
+# TAB 3: CREDIT LIMITS
+# ============================================================
+with tab3:
+    st.markdown(f'<p class="section-title">Per-User Credit Limits</p>', unsafe_allow_html=True)
+    st.caption("Set monthly credit budgets per user. Users exceeding their limit trigger alerts in the Action Queue.")
+
+    try:
+        usage_df = get_user_credit_usage()
+        usage_loaded = True
+    except Exception:
+        usage_df = pd.DataFrame()
+        usage_loaded = False
+
+    try:
+        limits_df = get_user_credit_limits()
+        limits_loaded = True
+    except Exception:
+        limits_df = pd.DataFrame()
+        limits_loaded = False
+
+    if usage_loaded and not usage_df.empty:
+        exceeded_count = len(usage_df[usage_df["STATUS"] == "EXCEEDED"])
+        warning_count = len(usage_df[usage_df["STATUS"] == "WARNING"])
+        ok_count = len(usage_df[usage_df["STATUS"] == "OK"])
+        total_used = usage_df["CREDITS_USED_MTD"].sum()
+
+        kc1, kc2, kc3, kc4 = st.columns(4)
+        kc1.metric("Exceeded Limit", exceeded_count)
+        kc2.metric("Warning", warning_count)
+        kc3.metric("Within Limit", ok_count)
+        kc4.metric("Total Credits MTD", f"{total_used:,.1f}")
+
+        st.divider()
+        st.markdown(f'<p class="section-title">Current Month Usage vs Limits</p>', unsafe_allow_html=True)
+        display_usage = usage_df[["USERNAME", "MONTHLY_CREDIT_LIMIT", "CREDITS_USED_MTD", "PCT_OF_LIMIT", "STATUS", "QUERIES_MTD"]].copy()
+        display_usage["CREDITS_USED_MTD"] = display_usage["CREDITS_USED_MTD"].apply(lambda x: f"{x:.1f}" if pd.notna(x) else "0")
+        display_usage["PCT_OF_LIMIT"] = display_usage["PCT_OF_LIMIT"].apply(lambda x: f"{x:.0f}%" if pd.notna(x) else "0%")
+        display_usage.columns = ["USER", "LIMIT", "USED MTD", "% OF LIMIT", "STATUS", "QUERIES"]
+        st.markdown(f'<div class="section-card">{render_table_html(display_usage, badge_cols=["STATUS"])}</div>', unsafe_allow_html=True)
+    else:
+        st.info("User credit usage data not yet available. Populate raw.query_history and config.user_credit_limits.")
+
+    st.divider()
+    st.markdown(f'<p class="section-title">Manage Credit Limits</p>', unsafe_allow_html=True)
+
+    mgmt_tab1, mgmt_tab2, mgmt_tab3 = st.tabs(["Update Existing", "Add New User", "Bulk Update"])
+
+    with mgmt_tab1:
+        if limits_loaded and not limits_df.empty:
+            selected_user = st.selectbox("Select User", limits_df["USERNAME"].tolist(), key="edit_user")
+            user_row = limits_df[limits_df["USERNAME"] == selected_user].iloc[0]
+
+            ec1, ec2 = st.columns(2)
+            with ec1:
+                new_limit = st.number_input("Monthly Credit Limit", min_value=1.0, max_value=50000.0,
+                    value=float(user_row["MONTHLY_CREDIT_LIMIT"]), step=10.0, key="edit_limit")
+            with ec2:
+                new_threshold = st.number_input("Alert Threshold (%)", min_value=10.0, max_value=100.0,
+                    value=float(user_row["ALERT_THRESHOLD_PCT"]), step=5.0, key="edit_threshold")
+
+            ec3, ec4 = st.columns(2)
+            with ec3:
+                enforcement_options = ["NOTIFY", "SUSPEND_QUERIES", "REDUCE_WAREHOUSE"]
+                current_enforcement = user_row["ENFORCEMENT_ACTION"] if user_row["ENFORCEMENT_ACTION"] in enforcement_options else "NOTIFY"
+                new_enforcement = st.selectbox("Enforcement Action", enforcement_options,
+                    index=enforcement_options.index(current_enforcement), key="edit_enforcement")
+            with ec4:
+                new_notes = st.text_input("Notes", value=user_row["NOTES"] if pd.notna(user_row["NOTES"]) else "", key="edit_notes")
+
+            if st.button("Update Limit", type="primary", key="btn_update_limit"):
+                session.sql(f"""
+                    UPDATE config.user_credit_limits
+                    SET MONTHLY_CREDIT_LIMIT = {new_limit},
+                        ALERT_THRESHOLD_PCT = {new_threshold},
+                        ENFORCEMENT_ACTION = '{new_enforcement}',
+                        NOTES = '{new_notes.replace("'", "''")}',
+                        UPDATED_BY = CURRENT_USER(),
+                        UPDATED_AT = CURRENT_TIMESTAMP()
+                    WHERE USERNAME = '{selected_user}'
+                """).collect()
+                st.success(f"Updated credit limit for **{selected_user}** to {new_limit:,.0f} credits/month.")
+        else:
+            st.info("No users configured yet. Use 'Add New User' tab to add limits.")
+
+    with mgmt_tab2:
+        st.markdown("Add a credit limit for a new user:")
+        nc1, nc2 = st.columns(2)
+        with nc1:
+            add_username = st.text_input("Username", key="add_user", placeholder="e.g. JOHN_SMITH")
+        with nc2:
+            add_limit = st.number_input("Monthly Credit Limit", min_value=1.0, max_value=50000.0, value=100.0, step=10.0, key="add_limit")
+
+        nc3, nc4 = st.columns(2)
+        with nc3:
+            add_threshold = st.number_input("Alert Threshold (%)", min_value=10.0, max_value=100.0, value=75.0, step=5.0, key="add_thresh")
+        with nc4:
+            add_enforcement = st.selectbox("Enforcement", ["NOTIFY", "SUSPEND_QUERIES", "REDUCE_WAREHOUSE"], key="add_enf")
+
+        add_notes = st.text_input("Notes (optional)", key="add_notes")
+
+        if st.button("Add User Limit", type="primary", key="btn_add_user"):
+            if add_username.strip():
+                try:
+                    session.sql(f"""
+                        INSERT INTO config.user_credit_limits
+                        (USERNAME, MONTHLY_CREDIT_LIMIT, ALERT_THRESHOLD_PCT, ENFORCEMENT_ACTION, NOTES)
+                        VALUES ('{add_username.strip().upper()}', {add_limit}, {add_threshold},
+                                '{add_enforcement}', '{add_notes.replace("'", "''")}')
+                    """).collect()
+                    st.success(f"Added credit limit for **{add_username.strip().upper()}**: {add_limit:,.0f} credits/month.")
+                except Exception as e:
+                    if "duplicate" in str(e).lower() or "unique" in str(e).lower():
+                        st.error(f"User **{add_username.upper()}** already exists. Use 'Update Existing' tab.")
+                    else:
+                        st.error(f"Error: {str(e)}")
+            else:
+                st.warning("Please enter a username.")
+
+    with mgmt_tab3:
+        st.markdown("Set the same limit for multiple users at once:")
+        if limits_loaded and not limits_df.empty:
+            all_users = limits_df["USERNAME"].tolist()
+            selected_users = st.multiselect("Select Users", all_users, key="bulk_users")
+            bc1, bc2 = st.columns(2)
+            with bc1:
+                bulk_limit = st.number_input("New Monthly Limit", min_value=1.0, max_value=50000.0, value=100.0, step=10.0, key="bulk_limit")
+            with bc2:
+                bulk_threshold = st.number_input("Alert Threshold (%)", min_value=10.0, max_value=100.0, value=75.0, step=5.0, key="bulk_thresh")
+
+            if st.button(f"Apply to {len(selected_users)} Users", type="primary", key="btn_bulk"):
+                if selected_users:
+                    user_list = ",".join([f"'{u}'" for u in selected_users])
+                    session.sql(f"""
+                        UPDATE config.user_credit_limits
+                        SET MONTHLY_CREDIT_LIMIT = {bulk_limit},
+                            ALERT_THRESHOLD_PCT = {bulk_threshold},
+                            UPDATED_BY = CURRENT_USER(),
+                            UPDATED_AT = CURRENT_TIMESTAMP()
+                        WHERE USERNAME IN ({user_list})
+                    """).collect()
+                    st.success(f"Updated {len(selected_users)} users to {bulk_limit:,.0f} credits/month.")
+                else:
+                    st.warning("Select at least one user.")
+
+    st.divider()
+    if limits_loaded and not limits_df.empty:
+        st.markdown(f'<p class="section-title">All Configured Limits</p>', unsafe_allow_html=True)
+        st.dataframe(limits_df, use_container_width=True, hide_index=True)
+
+# ============================================================
+# TAB 4: EXECUTION LOG
+# ============================================================
+with tab4:
+    st.caption("Audit trail of all human decisions")
+    if st.session_state.execution_log:
+        log_df = pd.DataFrame(st.session_state.execution_log)
+        st.dataframe(log_df, use_container_width=True, hide_index=True)
+        st.divider()
+        approved = len([l for l in st.session_state.execution_log if l["Decision"] == "APPROVED"])
+        rejected = len([l for l in st.session_state.execution_log if l["Decision"] == "REJECTED"])
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Total", len(st.session_state.execution_log))
+        c2.metric("Approved", approved)
+        c3.metric("Rejected", rejected)
+
+        approved_list = [l for l in st.session_state.execution_log if l["Decision"] == "APPROVED"]
+        if approved_list:
+            st.divider()
+            st.markdown("##### Approved SQL \u2014 Ready for Execution")
+            st.warning("Advisory Mode: approved but NOT auto-executed.")
+            for entry in approved_list:
+                st.code(entry["SQL"], language="sql")
+    else:
+        st.info("No actions taken yet. Approve or reject items from the Action Queue.")
+
+# ============================================================
+# TAB 5: AGENT CHAT
+# ============================================================
+with tab5:
+    st.caption("Connected to **Cost Optimization Tools** (Rightsizing, Monitors, Spend Narrative)")
+
+    for msg in st.session_state.chat_history:
+        with st.chat_message(msg["role"]):
+            if msg["role"] == "assistant" and isinstance(msg["content"], list):
+                render_agent_response(msg["content"])
+            else:
+                st.markdown(msg["content"] if isinstance(msg["content"], str) else str(msg["content"]))
+
+    user_input = st.chat_input("Ask about cost, spend, warehouses, budgets...")
+    if user_input:
+        st.session_state.chat_history.append({"role": "user", "content": user_input})
+        with st.chat_message("user"):
+            st.markdown(user_input)
+        with st.chat_message("assistant"):
+            with st.spinner("Querying..."):
+                resp = call_cost_agent(user_input)
+                render_agent_response(resp)
+        st.session_state.chat_history.append({"role": "assistant", "content": resp})
+
+    if not st.session_state.chat_history:
+        st.markdown("**Quick questions:**")
+        cols = st.columns(3)
+        for i, q in enumerate(["Which warehouses are idle?", "Are we over budget?", "Who spent most this week?",
+                               "Daily spend trend", "No resource monitor?", "Oversized by concurrency?"]):
+            with cols[i % 3]:
+                if st.button(q, key=f"q_{i}"):
+                    st.session_state.chat_history.append({"role": "user", "content": q})
+                    st.rerun()
+
+    if st.session_state.chat_history:
+        if st.button("Clear conversation", key="clear_chat"):
+            st.session_state.chat_history = []
+            st.rerun()
