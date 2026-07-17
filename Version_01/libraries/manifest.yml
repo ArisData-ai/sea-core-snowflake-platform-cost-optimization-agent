@@ -1,0 +1,31 @@
+# ───────────────────────────────────────────────────────────────────────────────────────
+# → THIS FILE DEFINES THE VERSION, ARTIFACTS, AND SETUP CONFIGURATION
+# ───────────────────────────────────────────────────────────────────────────────────────
+# → VERSION
+manifest_version: 1
+version:
+  name: RELEASE_2026_JUL
+  comment: "Platform Cost Optimization Agent - Closed-Loop Monitoring with Human-in-the-Loop"
+
+# → ARTIFACTS (APPLICATION METADATA)
+artifacts:
+  setup_script: scripts/setup.sql
+  default_streamlit: PLATFORM_COST_OPTIMIZATION_INSTANCE_SCHEMA.STREAMLIT
+  extension_code: true
+  readme: readme/README.MD
+
+# → RUNTIME CONFIGURATION FOR THIS VERSION
+configuration:
+  log_level: debug
+  trace_level: off
+
+# → PRIVILEGES
+privileges:
+  - CREATE DATABASE:
+      description: "To create database for storing cost optimization analytics"
+  - CREATE WAREHOUSE:
+      description: "To create warehouse for dynamic table refresh and analytics"
+  - MANAGE WAREHOUSES:
+      description: "To manage warehouses for rightsizing and cost optimization"
+  - IMPORTED PRIVILEGES ON SNOWFLAKE DB:
+      description: "To access Cortex COMPLETE functions and ACCOUNT_USAGE views for cost analysis"
